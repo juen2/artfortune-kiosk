@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>오늘의 작품운</title>
+<p id="m">작품운을 여는 중입니다</p>
+<script>
+(async () => {
+  const response = await fetch('artfortune-web.zip');
+  if (!response.ok) throw new Error('ZIP HTTP ' + response.status);
+  const b = await response.arrayBuffer();
+  const v = new DataView(b), F = {};
+  const u16 = p => v.getUint16(p, true), u32 = p => v.getUint32(p, true);
+  let e = b.byteLength - 22;
+  while (e >= Math.max(0, b.byteLength - 65557) && u32(e) !== 0x06054b50) e--;
+  if (e < Math.max(0, b.byteLength - 65557)) throw new Error('ZIP directory not found');
+  let p = u32(e + 16);
+  const decoder = new TextDecoder();
+  for (let i = 0; i < u16(e + 10); i++) {
+    if (u32(p) !== 0x02014b50) throw new Error('Invalid ZIP directory');
+    const method = u16(p + 10), size = u32(p + 20);
+    const n = u16(p + 28), x = u16(p + 30), c = u16(p + 32), l = u32(p + 42);
+    const name = decoder.decode(new Uint8Array(b, p + 46, n));
+    if (u32(l) !== 0x04034b50) throw new Error('Invalid ZIP entry');
+    const start = l + 30 + u16(l + 26) + u16(l + 28);
+    F[name] = { method, bytes: new Uint8Array(b, start, size) };
+    p += 46 + n + x + c;
+  }
+  async function unpack(name) {
+    const f = F[name];
+    if (!f) throw new Error(name + ' missing');
+    if (f.method === 0) return f.bytes;
+    if (f.method !== 8) throw new Error('Unsupported ZIP compression');
+    return new Uint8Array(await new Response(new Blob([f.bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  }
+  const html = decoder.decode(await unpack('index.html'));
+  const engine = URL.createObjectURL(new Blob([await unpack('hand-engine.js')], {type:'text/javascript'}));
+  const page = html.replace("load('hand-engine.js')", "load(" + JSON.stringify(engine) + ")");
+  if (page === html) throw new Error('Hand engine reference not found');
+  document.open();
+  document.write(page);
+  document.close();
+})().catch(e => {
+  document.getElementById('m').textContent = '작품운을 열 수 없습니다. 최신 Safari 또는 Chrome에서 다시 시도해 주세요. (' + e.message + ')';
+});
+</script>
+</html>
